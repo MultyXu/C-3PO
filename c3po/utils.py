@@ -7,7 +7,7 @@ import torch.distributed as dist
 import errno
 import os
 
-from log import get_logger
+from c3po.log import get_logger
 
 
 class SmoothedValue(object):

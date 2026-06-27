@@ -8,7 +8,7 @@ from torch.jit.annotations import Dict
 from torchvision.models.segmentation._utils import _SimpleSegmentationModel
 from torchvision.models.segmentation.fcn import FCN, FCNHead
 
-from model.Backbone import unibackbone_fpn, backbone_mtf_msf, bibackbone_mtf_msf, bibackbone_mtf_msf
+from c3po.model.Backbone import unibackbone_fpn, backbone_mtf_msf, bibackbone_mtf_msf, bibackbone_mtf_msf
 
 
 def resnet18_mtf_msf_fcn(args):

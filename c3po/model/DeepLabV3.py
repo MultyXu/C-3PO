@@ -8,8 +8,8 @@ from torch import nn, Tensor
 from torch.nn import functional as F
 from torch.jit.annotations import Dict
 
-from model.Backbone import backbone_mtf_msf, unibackbone_fpn, mtf_backbone_msf, backbone_msf_mtf, backbone_msf
-from model.Backbone import MTF
+from c3po.model.Backbone import backbone_mtf_msf, unibackbone_fpn, mtf_backbone_msf, backbone_msf_mtf, backbone_msf
+from c3po.model.Backbone import MTF
 
 
 class DeepLabV3_MTF(torchvision.models.segmentation.deeplabv3.DeepLabV3):

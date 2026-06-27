@@ -7,7 +7,7 @@ from PIL import Image
 
 from os.path import join as pjoin, splitext as spt
 
-import dataset.transforms as T 
+import c3po.dataset.transforms as T 
 from torchvision.transforms import functional as F
 
 IMG_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.ppm', '.bmp', '.pgm', '.tif', '.tiff', '.webp')

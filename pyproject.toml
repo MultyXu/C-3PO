@@ -1,0 +1,21 @@
+[project]
+name = "c3po"
+version = "0.0.1"
+description = "C-3PO reduce change detection to segmentaiton"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+
+dependencies = [
+    "torch"
+]
+
+[project.optional-dependencies]
+
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["c3po"]

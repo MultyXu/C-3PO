@@ -2,7 +2,7 @@ import torch
 import torchvision
 import torch.nn as nn
 
-from model.backbone_base import Backbone
+from c3po.model.backbone_base import Backbone
 
 
 class VGG(Backbone):

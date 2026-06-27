@@ -10,10 +10,10 @@ import torch.nn.functional as F
 from collections import OrderedDict
 from typing import List
 
-from model.resnet import ResNet
-from model.vgg import VGG
-from model.mobilenetv2 import MobileNetV2
-from model.swin_transformer import SwinTransformer
+from c3po.model.resnet import ResNet
+from c3po.model.vgg import VGG
+from c3po.model.mobilenetv2 import MobileNetV2
+from c3po.model.swin_transformer import SwinTransformer
 
 def get_backbone(backbone_name):
     if 'resnet' in backbone_name:

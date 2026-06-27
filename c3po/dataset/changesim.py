@@ -5,9 +5,9 @@ from PIL import Image
 import glob
 from torchvision.transforms import functional as F
 
-import dataset.transforms as T 
-from dataset.dataset import CDDataset
-import dataset.path_config as Data_path
+import c3po.dataset.transforms as T 
+from c3po.dataset.dataset import CDDataset
+import c3po.dataset.path_config as Data_path
 
 
 def Dict_indexing():

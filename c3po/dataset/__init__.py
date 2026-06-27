@@ -1,8 +1,8 @@
-from dataset.vl_cmu_cd import get_VL_CMU_CD, get_VL_CMU_CD_Raw
-from dataset.pcd import get_pcd_cv, get_pcd_cv_wo_rot
-from dataset.pcd import get_GSV, get_TSUNAMI
-from dataset.coco import get_coco
-from dataset.changesim import get_ChangeSim_Binary, get_ChangeSim_Multi, get_ChangeSim_Semantic
+from c3po.dataset.vl_cmu_cd import get_VL_CMU_CD, get_VL_CMU_CD_Raw
+from c3po.dataset.pcd import get_pcd_cv, get_pcd_cv_wo_rot
+from c3po.dataset.pcd import get_GSV, get_TSUNAMI
+from c3po.dataset.coco import get_coco
+from c3po.dataset.changesim import get_ChangeSim_Binary, get_ChangeSim_Multi, get_ChangeSim_Semantic
 
 dataset_dict = {
     "VL_CMU_CD": get_VL_CMU_CD,
