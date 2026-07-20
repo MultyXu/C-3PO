@@ -1,8 +1,10 @@
 # %%
-import torch
+from c3po.dataset.changesim import get_ChangeSim_Binary
+from dataclasses import dataclass
 
-ckpt = torch.load("/home/multyxu/Projects/vggt-omega/cd_baselines/C-3PO/checkpoints/resnet18_iade_4_deeplabv3_ChangeSim_Binary.pth", map_location="cpu", weights_only=False)
+@dataclass
+class Args:
+    intpu_size = 256
+
+dataset = get_ChangeSim_Binary(Args(), train=False)
 # %%
-import c3po
-# %%
-import c3po
