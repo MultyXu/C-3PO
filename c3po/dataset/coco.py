@@ -7,9 +7,9 @@ import torchvision
 from PIL import Image
 from pycocotools import mask as coco_mask
 
-import dataset.transforms as T 
+import c3po.dataset.transforms as T 
 
-import dataset.path_config as Data_path
+import c3po.dataset.path_config as Data_path
 
 class FilterAndRemapCocoCategories(object):
     def __init__(self, categories, remap=True):

@@ -5,9 +5,9 @@ from PIL import Image
 import glob
 from torchvision.transforms import functional as F
 
-import dataset.transforms as T 
-from dataset.dataset import CDDataset
-import dataset.path_config as Data_path
+import c3po.dataset.transforms as T 
+from c3po.dataset.dataset import CDDataset
+import c3po.dataset.path_config as Data_path
 
 
 def Dict_indexing():
@@ -198,7 +198,10 @@ def get_ChangeSim(args, train=True, num_class=2):
     else:
         seg_class_num = 32
     # seg = SegHelper(idx2color_path=os.path.join(raw_root, 'idx2color.txt'), num_class=seg_class_num)
-    seg = SegHelper(idx2color_path=os.path.join('./src/dataset/idx2color.txt'), num_class=seg_class_num)
+    from pathlib import Path
+    seg = SegHelper(idx2color_path=Path(__file__).parent / 'idx2color.txt', num_class=seg_class_num)
+    # seg = SegHelper(idx2
+    # seg = SegHelper(idx2color_path=os.path.join('./src/dataset/idx2color.txt'), num_class=seg_class_num)
 
     mean=(0.485, 0.456, 0.406)
     std=(0.229, 0.224, 0.225)

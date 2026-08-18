@@ -2,10 +2,10 @@ import os
 
 from os.path import join as pjoin, splitext as spt
 
-import dataset.transforms as T 
-from dataset.dataset import CDDataset, get_transforms
+import c3po.dataset.transforms as T 
+from c3po.dataset.dataset import CDDataset, get_transforms
 
-import dataset.path_config as Data_path
+import c3po.dataset.path_config as Data_path
 
 class VL_CMU_CD(CDDataset):
     # all images are 512x512

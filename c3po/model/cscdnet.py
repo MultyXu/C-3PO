@@ -3,7 +3,7 @@ import torch.nn as nn
 import torch.nn.init as init
 from collections import OrderedDict
 
-from model.correlation_package.correlation import Correlation
+from c3po.model.correlation_package.correlation import Correlation
 
 
 def xavier_uniform_relu(modules):

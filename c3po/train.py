@@ -9,12 +9,21 @@ import torch.utils.data
 from collections import OrderedDict
 import numpy as np
 
-import utils
+import c3po.utils as utils
 
-from dataset import dataset_dict
-from model import model_dict
-import loss
+from c3po.dataset import dataset_dict
+from c3po.model import model_dict
+import c3po.loss as loss
 
+_real_torch_load = torch.load
+
+
+def torch_load_no_weights_only(*args, **kwargs):
+    kwargs["weights_only"] = False
+    return _real_torch_load(*args, **kwargs)
+
+
+torch.load = torch_load_no_weights_only
 
 def get_scheduler_function(name, total_iters, final_lr=0):
     print("LR Scheduler: {}".format(name))
