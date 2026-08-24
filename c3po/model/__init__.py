@@ -5,7 +5,7 @@ import torch
 import torch.nn as nn
 
 from c3po.model.TANet import dr_tanet_refine_resnet18, dr_tanet_resnet18, tanet_refine_resnet18, tanet_resnet18
-# from model.cscdnet import cdresnet, cscdnet
+from c3po.model.cscdnet import cdresnet, cscdnet
 from c3po.model.unet import FC_EF
 from c3po.model.siamunet_conc import FC_Siam_conc
 from c3po.model.siamunet_diff import FC_Siam_diff
@@ -34,8 +34,8 @@ model_dict = {
 
     'changenet': changenet,
 
-    # 'cdresnet': cdresnet,
-    # 'cscdnet': cscdnet,
+    'cdresnet': cdresnet,
+    'cscdnet': cscdnet,
 
     'resnet18_mtf_msf_fcn': resnet18_mtf_msf_fcn,
     'biresnet18_mtf_msf_fcn': biresnet18_mtf_msf_fcn,

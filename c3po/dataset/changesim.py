@@ -184,7 +184,10 @@ class ChangeSim(CDDataset):
 
 def get_ChangeSim(args, train=True, num_class=2):
     input_size = args.input_size
-    raw_root = Data_path.get_dataset_path('ChangeSim')
+    raw_root = (
+        getattr(args, "changesim_root", "")
+        or Data_path.get_dataset_path('ChangeSim')
+    )
     size_dict = {
         256: (256, 256),
         512: (512, 512),
@@ -246,6 +249,7 @@ def get_ChangeSim_Binary(args, train=True):
     raw_root, mode, seg, transforms, revert_transforms = get_ChangeSim(args, train, 2)
     dataset = ChangeSim(raw_root, mode, num_classes=2, seg=seg,
         transforms=transforms, revert_transforms=revert_transforms)
+    dataset.name = "ChangeSim_Binary"
     print("ChangeSim Binary {}: {}".format(mode, len(dataset)))
     return dataset
 

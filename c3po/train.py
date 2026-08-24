@@ -5,6 +5,7 @@ import math
 
 import torch
 import torch.utils.data
+import torch.nn.functional as F
 
 from collections import OrderedDict
 import numpy as np
@@ -66,40 +67,221 @@ def freeze_BN_stat(model):
 
 def CD_evaluate(model, data_loader, device, save_imgs_dir=None):
     model.eval()
+
     metric_logger = utils.MetricLogger(delimiter="  ")
-    metric_logger.add_meter('Prec', utils.SmoothedValue(window_size=1, fmt='{value:.3f} ({global_avg:.3f})'))
-    metric_logger.add_meter('Rec', utils.SmoothedValue(window_size=1, fmt='{value:.3f} ({global_avg:.3f})'))
-    metric_logger.add_meter('Acc', utils.SmoothedValue(window_size=1, fmt='{value:.3f} ({global_avg:.3f})'))
-    metric_logger.add_meter('F1score', utils.SmoothedValue(window_size=1, fmt='{value:.4f} ({global_avg:.4f})'))
-    header = 'Test:'
+
+    metric_logger.add_meter(
+        "Prec",
+        utils.SmoothedValue(
+            window_size=1,
+            fmt="{value:.3f} ({global_avg:.3f})",
+        ),
+    )
+
+    metric_logger.add_meter(
+        "Rec",
+        utils.SmoothedValue(
+            window_size=1,
+            fmt="{value:.3f} ({global_avg:.3f})",
+        ),
+    )
+
+    metric_logger.add_meter(
+        "Acc",
+        utils.SmoothedValue(
+            window_size=1,
+            fmt="{value:.3f} ({global_avg:.3f})",
+        ),
+    )
+
+    metric_logger.add_meter(
+        "F1score",
+        utils.SmoothedValue(
+            window_size=1,
+            fmt="{value:.4f} ({global_avg:.4f})",
+        ),
+    )
+
+    header = "Test:"
+
+    tn_total = 0
+    fp_total = 0
+    fn_total = 0
+    tp_total = 0
+
     with torch.no_grad():
-        for image, target in metric_logger.log_every(data_loader, 100, header):
-            image, target = image.to(device), target.to(device)
+        for image, target in metric_logger.log_every(
+            data_loader,
+            100,
+            header,
+        ):
+            image = image.to(device)
+            target = target.to(device)
+
             output = model(image)
+
             if isinstance(output, OrderedDict):
-                output = output['out']
-            mask_pred = torch.topk(output.data, 1, dim=1)[1][:, 0]
-            #mask_pred = (F.softmax(output.data, dim=1) > 0.5)[:, 0]
-            mask_gt = (target > 0)[:, 0]
-            precision, recall, accuracy, f1score = utils.CD_metric_torch(mask_pred, mask_gt)
-            metric_logger.Prec.update(precision.mean(), n=len(precision))
-            metric_logger.Rec.update(recall.mean(), n=len(precision))
-            metric_logger.Acc.update(accuracy.mean(), n=len(precision))
-            metric_logger.F1score.update(f1score.mean(), n=len(f1score))
+                output = output["out"]
+
+            # Dataset-specific evaluation resolution support.
+            if output.shape[-2:] != target.shape[-2:]:
+                output = F.interpolate(
+                    output,
+                    size=target.shape[-2:],
+                    mode="bilinear",
+                    align_corners=False,
+                )
+
+            mask_pred = output.argmax(
+                dim=1
+            ).bool()
+
+            mask_gt = (
+                target > 0
+            )[:, 0].bool()
+
+            precision, recall, accuracy, f1score = (
+                utils.CD_metric_torch(
+                    mask_pred,
+                    mask_gt,
+                )
+            )
+
+            metric_logger.Prec.update(
+                precision.mean(),
+                n=len(precision),
+            )
+
+            metric_logger.Rec.update(
+                recall.mean(),
+                n=len(recall),
+            )
+
+            metric_logger.Acc.update(
+                accuracy.mean(),
+                n=len(accuracy),
+            )
+
+            metric_logger.F1score.update(
+                f1score.mean(),
+                n=len(f1score),
+            )
+
+            tp_total += int(
+                torch.sum(
+                    mask_pred & mask_gt
+                ).item()
+            )
+
+            fp_total += int(
+                torch.sum(
+                    mask_pred & ~mask_gt
+                ).item()
+            )
+
+            fn_total += int(
+                torch.sum(
+                    ~mask_pred & mask_gt
+                ).item()
+            )
+
+            tn_total += int(
+                torch.sum(
+                    ~mask_pred & ~mask_gt
+                ).item()
+            )
+
             if save_imgs_dir:
-                assert len(precision) == 1, "save imgs needs batch_size=1"
-                output_pil = data_loader.dataset.get_pil(image[0], mask_gt, mask_pred)
-                output_pil.save(os.path.join(save_imgs_dir, "{}_{}.png".format(utils.get_rank(), metric_logger.F1score.count)))
+                assert len(precision) == 1
+
+                output_pil = data_loader.dataset.get_pil(
+                    image[0],
+                    mask_gt,
+                    mask_pred,
+                )
+
+                output_pil.save(
+                    os.path.join(
+                        save_imgs_dir,
+                        "{}_{}.png".format(
+                            utils.get_rank(),
+                            metric_logger.F1score.count,
+                        ),
+                    )
+                )
+
         metric_logger.synchronize_between_processes()
 
-    print("{} {} Total: {} Metric Prec: {:.4f} Recall: {:.4f} F1: {:.4f}".format(
-        header,
-        data_loader.dataset.name,
-        metric_logger.F1score.count,
-        metric_logger.Prec.global_avg,
-        metric_logger.Rec.global_avg,
-        metric_logger.F1score.global_avg
-    ))
+    counts = torch.tensor(
+        [
+            tn_total,
+            fp_total,
+            fn_total,
+            tp_total,
+        ],
+        dtype=torch.long,
+        device=device,
+    )
+
+    if (
+        torch.distributed.is_available()
+        and torch.distributed.is_initialized()
+    ):
+        torch.distributed.all_reduce(counts)
+
+    tn_total, fp_total, fn_total, tp_total = [
+        int(value)
+        for value in counts.cpu().tolist()
+    ]
+
+    # This is the original C-3PO / CSCDNet F1 used for comparison.
+    print(
+        "{} {} Total: {} Metric Prec: {:.4f} "
+        "Recall: {:.4f} F1: {:.4f}".format(
+            header,
+            data_loader.dataset.name,
+            metric_logger.F1score.count,
+            metric_logger.Prec.global_avg,
+            metric_logger.Rec.global_avg,
+            metric_logger.F1score.global_avg,
+        )
+    )
+
+    eps = 1e-7
+
+    static_iou = tn_total / float(
+        tn_total + fp_total + fn_total + eps
+    )
+
+    change_iou = tp_total / float(
+        tp_total + fp_total + fn_total + eps
+    )
+
+    miou = (
+        static_iou + change_iou
+    ) / 2.0
+
+    print(
+        "IoU metrics (%): "
+        "Static IoU: {:.4f} "
+        "Change IoU: {:.4f} "
+        "mIoU: {:.4f}".format(
+            static_iou * 100.0,
+            change_iou * 100.0,
+            miou * 100.0,
+        )
+    )
+
+    print(
+        "Confusion counts: "
+        "TN={} FP={} FN={} TP={}".format(
+            tn_total,
+            fp_total,
+            fn_total,
+            tp_total,
+        )
+    )
+
     return metric_logger.F1score.global_avg
 
 def SS_evaluate(model, data_loader, device, save_imgs_dir=None):
@@ -279,7 +461,7 @@ def main(args):
 
     dataset, train_sampler, data_loader, dataset_test, data_loader_test, dataset_test2, data_loader_test2 = create_dataloader(args)
 
-    if args.train_dataset in ['COCO', 'ChangeSim_Multi', 'ChangeSim_Binary', 'ChangeSim_Semantic']:
+    if args.train_dataset in ['COCO', 'ChangeSim_Multi', 'ChangeSim_Semantic']:
         train_one_epoch = SS_train_one_epoch
         evaluate = SS_evaluate
     else:
@@ -348,16 +530,42 @@ def main(args):
         utils.save_on_master(
             checkpoint,
             os.path.join(args.output_dir, 'checkpoint.pth'))
-    if args.train_dataset in ['COCO']:
-        save_imgs_dir = None
+    # CSCDNET_NO_AUTOMATIC_FINAL_IMAGE_DUMP_V1
+    # Avoid writing thousands of prediction visualizations unless
+    # --save-imgs is explicitly requested.
+    if args.save_imgs and args.train_dataset not in ['COCO']:
+        save_imgs_dir = os.path.join(
+            args.output_dir,
+            '{}_img'.format(dataset_test.name),
+        )
+        os.makedirs(save_imgs_dir, exist_ok=True)
     else:
-        save_imgs_dir = os.path.join(args.output_dir, '{}_img'.format(dataset_test.name))
-        os.makedirs(save_imgs_dir, exist_ok=True)
-    _ = evaluate(model, data_loader_test, device=device, save_imgs_dir=save_imgs_dir)
+        save_imgs_dir = None
+
+    _ = evaluate(
+        model,
+        data_loader_test,
+        device=device,
+        save_imgs_dir=save_imgs_dir,
+    )
+
     if dataset_test2:
-        save_imgs_dir = os.path.join(args.output_dir, '{}_img'.format(dataset_test2.name))
-        os.makedirs(save_imgs_dir, exist_ok=True)
-        _ = evaluate(model, data_loader_test2, device=device, save_imgs_dir=save_imgs_dir)
+        if args.save_imgs:
+            save_imgs_dir = os.path.join(
+                args.output_dir,
+                '{}_img'.format(dataset_test2.name),
+            )
+            os.makedirs(save_imgs_dir, exist_ok=True)
+        else:
+            save_imgs_dir = None
+
+        _ = evaluate(
+            model,
+            data_loader_test2,
+            device=device,
+            save_imgs_dir=save_imgs_dir,
+        )
+
     utils.save_on_master(
             checkpoint,
             os.path.join(args.output_dir, 'model_{}.pth'.format(epoch)))
@@ -379,6 +587,38 @@ def get_args_parser(add_help=True):
     parser.add_argument('--randomcrop', dest="randomcrop", action="store_true", help='random crop input')
     parser.add_argument('--data-cv', default=0, type=int, metavar='N',
                         help='the number of cross validation')
+
+    # Dataset roots for the common single-dataset benchmark protocol.
+    parser.add_argument(
+        '--changesim-root',
+        default='',
+        type=str,
+        help='ChangeSim dataset root',
+    )
+    parser.add_argument(
+        '--vl-cmu-root',
+        default='',
+        type=str,
+        help='VL-CMU-CD dataset root containing train/ and test/',
+    )
+    parser.add_argument(
+        '--hssd-root',
+        default='',
+        type=str,
+        help='HSSD-CD dataset root',
+    )
+    parser.add_argument(
+        '--scenesmith-root',
+        default='',
+        type=str,
+        help='Parent directory containing SceneSmith_CD_House and SceneSmith_CD_Room',
+    )
+    parser.add_argument(
+        '--pscd-root',
+        default='',
+        type=str,
+        help='Preprocessed PSCD root containing train/ and test/',
+    )
 
     parser.add_argument('--model', default='resnet18_mtf_msf_deeplabv3', help='model')
     parser.add_argument('--mtf', default='iade', help='choose branches to use')
