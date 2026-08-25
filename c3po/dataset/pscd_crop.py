@@ -1,391 +1,259 @@
 import os
 import random
-from pathlib import Path
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from PIL import Image
-from torchvision.transforms import functional as F
+from torch.utils.data import Dataset
 
-from c3po.dataset.dataset import CDDataset
-
-
-RESAMPLE = (
-    Image.Resampling
-    if hasattr(Image, "Resampling")
-    else Image
-)
-
-IMAGE_EXTENSIONS = {
-    ".png",
-    ".jpg",
-    ".jpeg",
-}
+# PSCD/CroppedPSCD are copied directly from RobustSCD.
+from .rscd_pscd import CroppedPSCD
 
 
-class PSCDCrop(CDDataset):
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+
+
+class PSCDCrop(Dataset):
     """
-    PSCD protocol:
+    C-3PO adapter around RobustSCD's CroppedPSCD.
 
-      native panorama    : 4096x1152
-      working panorama   : 1024x224
-      horizontal crops   : 15 crops of 224x224
-      crop stride/prefix : 57 / 1
-      CSCDNet input      : 512x512
-      train GT           : 512x512
-      test GT            : 224x224
+    Dataset protocol is entirely defined by RobustSCD:
+      - pscd.train.index: 616 panoramas
+      - pscd.val.index:    77 panoramas
+      - pscd.test.index:   77 panoramas
+      - 15 horizontal 224x224 crops
+      - input pair: t0, t1
+      - target: mask_t0
+
+    This class only converts RobustSCD samples to C-3PO's model format.
     """
 
     def __init__(
         self,
         root,
-        train=True,
+        mode="train",
         input_size=512,
-        randomflip=0.5,
+        train=False,
+        randomflip=0.0,
     ):
-        super(PSCDCrop, self).__init__(
-            str(root),
-            transforms=None,
-        )
-
-        self.root = Path(root)
+        self.root = root
+        self.mode = mode
+        self.input_size = int(input_size)
         self.train = bool(train)
+        self.randomflip = float(randomflip)
+
+        self.dataset = CroppedPSCD(
+            root,
+            mode=mode,
+            crop_num=15,
+            use_mask_t0=True,
+            use_mask_t1=False,
+        )
 
         self.name = "PSCD_Crop"
         self.num_classes = 2
 
-        self.input_size_px = int(input_size)
-        self.input_size = (
-            self.input_size_px,
-            self.input_size_px,
-        )
-
-        self.eval_size = (
-            224,
-            224,
-        )
-
-        if self.input_size_px != 512:
-            raise ValueError(
-                "PSCD_Crop requires --input-size 512, got {}".format(
-                    self.input_size_px
-                )
-            )
-
-        self.randomflip = (
-            float(randomflip)
-            if self.train
-            else 0.0
-        )
-
-        self.crop_size = 224
-        self.crop_num = 15
-        self.crop_stride = 57
-        self.crop_prefix = 1
-
-        self.crop_positions = [
-            self.crop_prefix
-            + self.crop_stride * index
-            for index in range(self.crop_num)
-        ]
-
-        folders = {
-            name: self.root / name
-            for name in ("t0", "t1", "mask")
-        }
-
-        for folder in folders.values():
-            if not folder.is_dir():
-                raise FileNotFoundError(
-                    "Missing PSCD directory: {}".format(
-                        folder
-                    )
-                )
-
-        groups = {
-            name: {
-                path.name
-                for path in folder.iterdir()
-                if path.is_file()
-                and path.suffix.lower() in IMAGE_EXTENSIONS
-            }
-            for name, folder in folders.items()
-        }
-
-        if not (
-            groups["t0"]
-            == groups["t1"]
-            == groups["mask"]
-        ):
-            raise RuntimeError(
-                "PSCD t0/t1/mask filenames do not match: {}".format(
-                    self.root
-                )
-            )
-
-        self.names = sorted(groups["mask"])
-
-        if not self.names:
-            raise RuntimeError(
-                "No PSCD panoramas found: {}".format(
-                    self.root
-                )
-            )
-
-        self.t0 = [
-            str(folders["t0"] / name)
-            for name in self.names
-        ]
-
-        self.t1 = [
-            str(folders["t1"] / name)
-            for name in self.names
-        ]
-
-        self.gt = [
-            str(folders["mask"] / name)
-            for name in self.names
-        ]
-
-        # Exact repeated-pixel weighting induced by the 15 crops.
-        self.crop_coverage = np.zeros(
-            1024,
-            dtype=np.int64,
-        )
-
-        for x0 in self.crop_positions:
-            self.crop_coverage[
-                x0 : x0 + self.crop_size
-            ] += 1
-
-        mode = (
-            "train"
-            if self.train
-            else "test"
-        )
-
-        print(
-            "PSCD_Crop {}: {} panoramas, {} crops".format(
-                mode,
-                len(self.names),
-                len(self),
-            )
-        )
-
-        print(
-            "  working panorama: 1024x224"
-        )
-
-        print(
-            "  crop positions:",
-            self.crop_positions,
-        )
-
-        print(
-            "  model/eval size: 512x512 / 224x224"
-        )
-
     def __len__(self):
-        return (
-            len(self.names)
-            * self.crop_num
-        )
+        return len(self.dataset)
 
-    def _index(self, index):
-        panorama_index, crop_index = divmod(
-            int(index),
-            self.crop_num,
-        )
-
-        return (
-            panorama_index,
-            crop_index,
-            self.crop_positions[crop_index],
-        )
-
-    def get_raw(self, index):
-        panorama_index, _, x0 = self._index(index)
-
-        crop_box = (
-            x0,
-            0,
-            x0 + self.crop_size,
-            self.crop_size,
-        )
-
-        with Image.open(
-            self.t0[panorama_index]
-        ) as image:
-            reference = (
-                image.convert("RGB")
-                .crop(crop_box)
-            )
-
-        with Image.open(
-            self.t1[panorama_index]
-        ) as image:
-            query = (
-                image.convert("RGB")
-                .crop(crop_box)
-            )
-
-        with Image.open(
-            self.gt[panorama_index]
-        ) as image:
-            mask = (
-                image.convert("L")
-                .crop(crop_box)
-            )
-
-        return [
-            reference,
-            query,
-        ], mask
+    @staticmethod
+    def _normalize(image):
+        mean = image.new_tensor(IMAGENET_MEAN).view(3, 1, 1)
+        std = image.new_tensor(IMAGENET_STD).view(3, 1, 1)
+        return (image - mean) / std
 
     def __getitem__(self, index):
-        images, target = self.get_raw(index)
+        # Exactly the crop and GT selected by RobustSCD.
+        t0, t1, mask_t0 = self.dataset[index]
 
-        if (
-            self.train
-            and random.random() < self.randomflip
-        ):
-            images = [
-                F.hflip(image)
-                for image in images
-            ]
+        t0 = torch.from_numpy(
+            np.ascontiguousarray(t0)
+        ).permute(2, 0, 1).float()
 
-            target = F.hflip(target)
+        t1 = torch.from_numpy(
+            np.ascontiguousarray(t1)
+        ).permute(2, 0, 1).float()
 
-        images = [
-            image.resize(
-                self.input_size,
-                RESAMPLE.BILINEAR,
-            )
-            for image in images
-        ]
+        mask = torch.from_numpy(
+            np.ascontiguousarray(mask_t0)
+        ).unsqueeze(0).float()
 
+        # C-3PO augmentation only; applied consistently.
+        if self.train and random.random() < self.randomflip:
+            t0 = torch.flip(t0, dims=(-1,))
+            t1 = torch.flip(t1, dims=(-1,))
+            mask = torch.flip(mask, dims=(-1,))
+
+        # Model input resolution.
+        t0 = F.interpolate(
+            t0.unsqueeze(0),
+            size=(self.input_size, self.input_size),
+            mode="bilinear",
+            align_corners=False,
+        ).squeeze(0)
+
+        t1 = F.interpolate(
+            t1.unsqueeze(0),
+            size=(self.input_size, self.input_size),
+            mode="bilinear",
+            align_corners=False,
+        ).squeeze(0)
+
+        t0 = self._normalize(t0)
+        t1 = self._normalize(t1)
+
+        # Training target follows model input resolution.
+        # Validation/test target remains at PSCD native crop resolution 224x224.
         if self.train:
-            target = target.resize(
-                self.input_size,
-                RESAMPLE.NEAREST,
-            )
+            mask = F.interpolate(
+                mask.unsqueeze(0),
+                size=(self.input_size, self.input_size),
+                mode="nearest",
+            ).squeeze(0)
 
-        mean = (
-            0.485,
-            0.456,
-            0.406,
-        )
+        mask = (mask > 0).long()
 
-        std = (
-            0.229,
-            0.224,
-            0.225,
-        )
+        image = torch.cat([t0, t1], dim=0)
 
-        image_tensor = torch.cat(
-            [
-                F.normalize(
-                    F.to_tensor(image),
-                    mean=mean,
-                    std=std,
-                )
-                for image in images
-            ],
-            dim=0,
-        )
-
-        target_tensor = (
-            F.to_tensor(target) != 0
-        ).long()
-
-        return image_tensor, target_tensor
+        return image, mask
 
     def get_mask_ratio(self):
-        changed_pixels = 0
+        change_pixels = 0
         total_pixels = 0
 
-        coverage = self.crop_coverage[
-            None,
-            :
-        ]
-
-        for mask_path in self.gt:
-            with Image.open(mask_path) as image:
-                array = (
-                    np.asarray(
-                        image.convert("L"),
-                        dtype=np.uint8,
-                    )
-                    > 0
-                )
-
-            if array.shape != (
-                224,
-                1024,
-            ):
-                raise RuntimeError(
-                    "Unexpected working mask shape {}: {}".format(
-                        array.shape,
-                        mask_path,
-                    )
-                )
-
-            changed_pixels += int(
-                (
-                    array.astype(np.int64)
-                    * coverage
-                ).sum()
+        # Count exactly the same cropped training pixels used by CroppedPSCD.
+        for filename in self.dataset._filenames:
+            path = os.path.join(
+                self.dataset._mask_t0,
+                filename,
             )
 
-            total_pixels += int(
-                self.crop_num
-                * self.crop_size
-                * self.crop_size
+            mask = np.asarray(Image.open(path)) > 0
+
+            mask = mask[
+                :,
+                self.dataset.cropped_prefix:
+                self.dataset.cropped_prefix
+                + self.dataset.cropped_length,
+            ]
+
+            for crop_idx in range(self.dataset.crop_num):
+                start = self.dataset.stride * crop_idx
+                crop = mask[:, start:start + 224]
+
+                change_pixels += int(crop.sum())
+                total_pixels += int(crop.size)
+
+        change_ratio = change_pixels / float(total_pixels)
+        background_ratio = 1.0 - change_ratio
+
+        # Same convention as C-3PO's CDDataset.
+        return [change_ratio, background_ratio]
+
+    def get_pil(self, image, mask, pred=None):
+        image = image.detach().cpu().float()
+
+        mean = torch.tensor(
+            IMAGENET_MEAN,
+            dtype=image.dtype,
+        ).view(3, 1, 1)
+
+        std = torch.tensor(
+            IMAGENET_STD,
+            dtype=image.dtype,
+        ).view(3, 1, 1)
+
+        t0 = (image[:3] * std + mean).clamp(0, 1)
+        t1 = (image[3:6] * std + mean).clamp(0, 1)
+
+        def rgb_to_pil(tensor):
+            array = (
+                tensor.permute(1, 2, 0).numpy()
+                * 255.0
+            ).round().clip(0, 255).astype(np.uint8)
+
+            return Image.fromarray(array, mode="RGB")
+
+        def mask_to_pil(tensor, size):
+            array = tensor.detach().cpu().squeeze().numpy()
+            array = ((array > 0).astype(np.uint8) * 255)
+
+            output = Image.fromarray(array, mode="L")
+
+            resampling = (
+                Image.Resampling.NEAREST
+                if hasattr(Image, "Resampling")
+                else Image.NEAREST
             )
 
-        change_ratio = (
-            changed_pixels
-            / float(total_pixels)
+            return output.resize(size, resampling).convert("RGB")
+
+        t0 = rgb_to_pil(t0)
+        t1 = rgb_to_pil(t1)
+
+        width, height = t0.size
+
+        output = Image.new(
+            "RGB",
+            (width * 2, height * 2),
         )
 
-        static_ratio = (
-            1.0 - change_ratio
+        output.paste(t0, (0, 0))
+        output.paste(t1, (width, 0))
+        output.paste(
+            mask_to_pil(mask, (width, height)),
+            (0, height),
         )
 
-        # Existing C-3PO convention:
-        # [change ratio, static ratio] becomes inverse-frequency
-        # CE weights for [static, change].
-        return [
-            change_ratio,
-            static_ratio,
-        ]
+        if pred is not None:
+            output.paste(
+                mask_to_pil(pred, (width, height)),
+                (width, height),
+            )
+
+        return output
 
 
-def get_PSCD_Crop(
-    args,
-    train=True,
-):
-    split = (
-        "train"
-        if train
-        else "test"
+def get_PSCD_Crop(args, train=True):
+    root = (
+        getattr(args, "pscd_root", None)
+        or os.environ.get("PSCD_WORK_ROOT")
     )
 
-    working_root_value = (
-        getattr(args, "pscd_root", "")
-        or os.environ.get("PSCD_WORK_ROOT", "")
-    )
-
-    if not working_root_value:
+    if not root:
         raise ValueError(
             "--pscd-root or PSCD_WORK_ROOT is required for PSCD_Crop"
         )
 
-    working_root = Path(working_root_value)
+    # Normal training:
+    #   train loader -> RSCD train
+    #   evaluation loader -> RSCD val
+    #
+    # --test-only:
+    #   evaluation loader -> RSCD test
+    if train:
+        mode = "train"
+    elif getattr(args, "test_only", False):
+        mode = "test"
+    else:
+        mode = "val"
 
-    return PSCDCrop(
-        root=working_root / split,
-        train=train,
+    dataset = PSCDCrop(
+        root=root,
+        mode=mode,
         input_size=args.input_size,
+        train=train,
         randomflip=args.randomflip,
     )
+
+    print(
+        "PSCD_Crop {}: {} panoramas, {} crops".format(
+            mode,
+            len(dataset.dataset._filenames),
+            len(dataset),
+        )
+    )
+
+    return dataset

@@ -617,7 +617,7 @@ def get_args_parser(add_help=True):
         '--pscd-root',
         default='',
         type=str,
-        help='Preprocessed PSCD root containing train/ and test/',
+        help='RSCD-style PSCD root containing t0/, t1/, mask_t0/, and mask_t1/',
     )
 
     parser.add_argument('--model', default='resnet18_mtf_msf_deeplabv3', help='model')
