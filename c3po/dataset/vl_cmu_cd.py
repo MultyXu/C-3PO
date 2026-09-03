@@ -11,6 +11,7 @@ class VL_CMU_CD(CDDataset):
     # all images are 512x512
     def __init__(self, root, rotation=True, transforms=None, revert_transforms=None):
         super(VL_CMU_CD, self).__init__(root, transforms)
+        self.name = "VL_CMU_CD"
         self.root = root
         self.rotation = rotation
         self.gt, self.t0, self.t1 = self._init_data_list()
@@ -34,7 +35,10 @@ class VL_CMU_CD(CDDataset):
 
 def get_VL_CMU_CD(args, train=True):
     mode = 'train' if train else 'test'
-    raw_root = Data_path.get_dataset_path('CMU_binary')
+    raw_root = (
+        getattr(args, "vl_cmu_root", "")
+        or Data_path.get_dataset_path('CMU_binary')
+    )
     size_dict = {
         512: (512, 512),
         768: (768, 1024)

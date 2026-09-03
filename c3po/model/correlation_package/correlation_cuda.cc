@@ -1,9 +1,11 @@
+#include <torch/extension.h>
 #include <torch/torch.h>
 #include <ATen/ATen.h>
 #include <ATen/Context.h>
 #include <ATen/cuda/CUDAContext.h>
 #include <stdio.h>
 #include <iostream>
+#include <cmath>
 
 #include "correlation_cuda_kernel.cuh"
 
@@ -79,7 +81,7 @@ int correlation_forward_cuda(at::Tensor& input1, at::Tensor& input2, at::Tensor&
 
   //check for errors
   if (!success) {
-    AT_ERROR("CUDA call failed");
+    TORCH_CHECK(false, "CUDA call failed");
   }
 
   return 1;
@@ -160,7 +162,7 @@ int correlation_backward_cuda(at::Tensor& input1, at::Tensor& input2, at::Tensor
                                                );
 
   if (!success) {
-    AT_ERROR("CUDA call failed");
+    TORCH_CHECK(false, "CUDA call failed");
   }
 
   return 1;

@@ -5,7 +5,11 @@ import torch
 import torch.nn as nn
 
 from c3po.model.TANet import dr_tanet_refine_resnet18, dr_tanet_resnet18, tanet_refine_resnet18, tanet_resnet18
-# from model.cscdnet import cdresnet, cscdnet
+try:
+    from c3po.model.cscdnet import cdresnet, cscdnet
+except ImportError:
+    print("Warning: cscdnet import failed.  If you need it, install the requirements in c3po/model/cscdnet/requirements.txt")
+    
 from c3po.model.unet import FC_EF
 from c3po.model.siamunet_conc import FC_Siam_conc
 from c3po.model.siamunet_diff import FC_Siam_diff
@@ -34,8 +38,8 @@ model_dict = {
 
     'changenet': changenet,
 
-    # 'cdresnet': cdresnet,
-    # 'cscdnet': cscdnet,
+    'cdresnet': cdresnet if 'cdresnet' in locals() else None,
+    'cscdnet': cscdnet if 'cscdnet' in locals() else None,
 
     'resnet18_mtf_msf_fcn': resnet18_mtf_msf_fcn,
     'biresnet18_mtf_msf_fcn': biresnet18_mtf_msf_fcn,
