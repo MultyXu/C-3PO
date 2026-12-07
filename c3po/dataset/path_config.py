@@ -87,4 +87,4 @@ def get_dataset_path(name):
             ├── Ref_Seq_Test
             └── Ref_Seq_Train
         """
-        return '/home/multyxu/Data/ChangeSimData'
+        return '/data_path/ChangeSimData'

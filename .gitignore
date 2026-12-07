@@ -5,3 +5,6 @@ output
 checkpoints/
 *.egg-info/
 .codegraph/
+build/
+dist/
+*.so
